@@ -1,0 +1,56 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>NileMart sales dashboard</title>
+<meta name="claude:search" content="A sales dashboard for the NileMart Talk-to-Your-Data project. Load CSV exports of the analytics views to see revenue, profit, orders and returns, plus the project's data safety layers.">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef4f6;--card:#fff;--ink:#102f3d;--mute:#56707c;--line:#d2e0e5;--acc:#0b7285;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0c1d25;--card:#132a35;--ink:#e4f0f3;--mute:#9ab4bf;--line:#264552;--acc:#4cc3d6;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0c1d25;--card:#132a35;--ink:#e4f0f3;--mute:#9ab4bf;--line:#264552;--acc:#4cc3d6;color-scheme:dark}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "IBM Plex Sans",system-ui,sans-serif}
+main{max-width:940px;margin:auto;padding:24px 16px}h1{margin:0;font-size:28px}h2{font-size:18px;margin:28px 0 10px}p{color:var(--mute);margin:4px 0}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px}.k{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));margin-top:12px}
+.c{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;min-width:0}.c b{display:block;font-size:21px}
+label{display:block}input{font:inherit;max-width:100%;margin-top:6px}
+.r{display:grid;grid-template-columns:minmax(0,9em) 1fr auto;gap:8px;align-items:center;margin:6px 0;font-size:13px}.r i{display:block;height:10px;border-radius:3px;background:var(--acc)}
+</style></head><body><main>
+<h1>NileMart sales</h1><p>Talk-to-Your-Data capstone. All amounts in EGP.</p>
+<div class="g" style="margin-top:16px">
+<label class="c">Order lines: CSV of analytics.v_order_items<input type="file" id="items" accept=".csv"></label>
+<label class="c">Returns (optional): CSV of analytics.v_returns<input type="file" id="rets" accept=".csv"></label></div>
+<p id="msg">No data loaded yet. Files are read only in your browser.</p>
+<div class="g k" id="kpi"></div>
+<div class="g" id="charts" style="margin-top:12px"></div>
+<h2>How the data is protected</h2>
+<div class="g">
+<div class="c">The agent reads only five views in the analytics schema. Names, emails and phones are not in them.</div>
+<div class="c">Its database role is read-only, with a 10-second query timeout.</div>
+<div class="c">n8n logs answered, blocked and failed questions in audit tables the agent cannot read.</div></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script>
+const $=i=>document.getElementById(i);let items=[],rets=null;
+const el=(p,t,x,c)=>{const e=document.createElement(t);e.textContent=x||'';if(c)e.className=c;p.appendChild(e);return e};
+const fmt=n=>n.toLocaleString('en-US',{maximumFractionDigits:0});
+const sum=(a,k)=>a.reduce((s,r)=>s+(parseFloat(r[k])||0),0);
+const uniq=a=>new Set(a.map(r=>r.order_id)).size;
+function load(id,need,set){$(id).onchange=e=>{const f=e.target.files[0];if(!f)return;Papa.parse(f,{header:true,skipEmptyLines:true,complete:({data,meta})=>{
+const miss=need.filter(k=>!(meta.fields||[]).includes(k));
+if(miss.length){set(null);draw();$('msg').textContent='This file is missing these columns: '+miss.join(', ');return}
+set(data);draw()}})}}
+load('items',['order_id','order_item_id','order_status','order_date','order_month','line_total','line_profit','category','region_name','product_name'],d=>items=d||[]);
+load('rets',['order_item_id','refund_amount'],d=>rets=d);
+function bars(title,rows,key,sorted){const g={};rows.forEach(r=>g[r[key]]=(g[r[key]]||0)+(+r.line_total||0));
+let e=Object.entries(g);e=sorted?e.sort((a,b)=>b[1]-a[1]).slice(0,10):e.sort();
+const max=Math.max(...e.map(x=>x[1]),1),box=el($('charts'),'div','','c');el(box,'h2',title).style.marginTop=0;
+e.forEach(([k,v])=>{const r=el(box,'div','','r');el(r,'span',key==='order_month'?k.slice(0,7):k);el(el(r,'span'),'i').style.width=100*v/max+'%';el(r,'span',fmt(v))})}
+function draw(){$('kpi').textContent='';$('charts').textContent='';
+if(!items.length){$('msg').textContent='Load the order lines file to see the numbers.';return}
+const done=items.filter(r=>r.order_status==='completed'),rev=sum(done,'line_total'),n=uniq(done),all=uniq(items);
+const dates=items.map(r=>r.order_date).sort();
+$('msg').textContent='Orders from '+dates[0]+' to '+dates[dates.length-1]+'. Revenue counts completed orders and excludes shipping.';
+const k=[['Revenue',fmt(rev)],['Gross profit',fmt(sum(done,'line_profit'))],['Completed orders',fmt(n)],['Average order value',n?fmt(rev/n):'–'],['Cancellation rate',(100*uniq(items.filter(r=>r.order_status==='cancelled'))/all).toFixed(1)+'%']];
+if(rets){const ids=new Set(done.map(r=>r.order_item_id));
+k.push(['Net revenue',fmt(rev-sum(rets,'refund_amount'))],['Return rate (order lines)',done.length?(100*rets.filter(r=>ids.has(r.order_item_id)).length/done.length).toFixed(1)+'%':'–'])}
+k.forEach(([l,v])=>el(el($('kpi'),'div',l,'c'),'b',v));
+bars('Revenue by month',done,'order_month');bars('Revenue by category',done,'category',1);bars('Revenue by region',done,'region_name',1);bars('Top 10 products',done,'product_name',1)}
+</script></body></html>
